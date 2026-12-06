@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>폰 VR 블록 놀이터</title>
+<style>
+:root{--bg:#0b1020;--panel:#151c33;--line:#26305a;--fg:#e8ecff;--mute:#8d97c4;--acc:#4f7cff;--ok:#4ade80;--warn:#fbbf24}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.view{min-height:100%;padding:24px 16px;max-width:720px;margin:0 auto}
+h1{font-size:1.6rem;margin:0 0 4px}
+p.sub{color:var(--mute);margin:0 0 24px}
+.btn{display:block;width:100%;padding:16px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:1.05rem;text-align:left;margin-bottom:12px}
+.btn.primary{background:var(--acc);border-color:var(--acc);text-align:center;font-weight:700}
+.btn small{display:block;color:var(--mute);font-size:.85rem}
+.code{font:700 3.2rem/1 ui-monospace,Menlo,monospace;letter-spacing:.25em;text-align:center;padding:24px 0;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:16px 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chip{padding:6px 12px;border-radius:99px;border:1px solid var(--line);color:var(--mute);font-size:.9rem}
+.chip.on{color:var(--ok);border-color:var(--ok)}
+input{width:100%;padding:16px;font:700 2rem ui-monospace,Menlo,monospace;letter-spacing:.3em;text-align:center;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);margin-bottom:12px;-webkit-user-select:text;user-select:text}
+#spec{width:100%;aspect-ratio:16/9;border-radius:12px;border:1px solid var(--line);display:block;background:#000}
+.msg{color:var(--warn);min-height:1.5em;margin:8px 0}
+.note{color:var(--mute);font-size:.88rem}
+#headset,#controller{position:fixed;inset:0;max-width:none;padding:0;margin:0;background:#000}
+#hsCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hsLine{position:absolute;left:50%;top:0;bottom:0;width:2px;background:#000}
+#rot{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:var(--bg);padding:24px;z-index:5}
+@media (orientation:portrait){#headset #rot{display:flex}}
+#trig{position:absolute;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));height:50%;border-radius:20px;border:2px solid var(--acc);background:var(--panel);color:var(--fg);font-size:1.6rem;font-weight:700}
+#trig small{display:block;font-size:.9rem;font-weight:400;color:var(--mute)}
+#trig.down{background:var(--acc)}
+#ctop{position:absolute;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:10px}
+#ctop .row{display:flex;gap:10px}
+#ctop button{flex:1;padding:14px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font-size:1rem}
+</style>
+</head>
+<body>
+
+<section class="view" id="home">
+  <h1>폰 VR 블록 놀이터</h1>
+  <p class="sub">VR 기기 없이 노트북 1대와 폰 2대로 블록을 잡고 던지고 쌓아 보세요.</p>
+  <button class="btn" id="goHost">💻 노트북에서 시작<small>연결 코드를 만들고 두 폰을 연결합니다</small></button>
+  <button class="btn" id="goJoin">📱 폰에서 연결<small>노트북에 표시된 6자리 코드를 입력합니다</small></button>
+  <p class="note">먼저 연결한 폰이 헤드셋(화면), 두 번째 폰이 컨트롤러(손)가 됩니다. 모든 기기는 같은 Wi-Fi에 연결하세요.</p>
+</section>
+
+<section class="view" id="host" hidden>
+  <h1>연결 코드</h1>
+  <p class="sub">두 폰에서 이 페이지를 열고 아래 코드를 입력하세요.</p>
+  <div class="code" id="codeBox">······</div>
+  <div class="chips"><span class="chip" id="chHead">헤드셋 폰 대기 중</span><span class="chip" id="chCtrl">컨트롤러 폰 대기 중</span></div>
+  <div class="msg" id="hostMsg"></div>
+  <canvas id="spec"></canvas>
+  <p class="note">위 화면은 헤드셋 폰이 보고 있는 장면을 노트북에서 따라 보여 줍니다.</p>
+</section>
+
+<section class="view" id="join" hidden>
+  <h1>코드 입력</h1>
+  <p class="sub">노트북 화면의 6자리 숫자를 입력하세요.</p>
+  <div class="msg" id="envBox" hidden style="background:var(--panel);border:1px solid var(--warn);border-radius:12px;padding:12px"></div>
+  <button class="btn" id="askPerm">🧭 센서 권한 허용<small id="permStat">먼저 눌러서 동작/방향 센서를 허용하세요</small></button>
+  <button class="btn" id="askPos">📍 위치 추적 허용 (선택)<small id="posStat">컨트롤러 폰에서 켜 두면 폰을 움직이는 만큼 가상 손도 이동합니다</small></button>
+  <input id="codeIn" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off">
+  <button class="btn primary" id="doJoin">연결</button>
+  <div class="msg" id="joinMsg"></div>
+</section>
+
+<section class="view" id="headset" hidden>
+  <canvas id="hsCanvas"></canvas><div id="hsLine"></div>
+  <div id="rot"><div><h1>폰을 가로로 돌리세요</h1><p class="sub">그다음 VR 뷰어(카드보드형)에 끼우세요.</p></div></div>
+</section>
+
+<section class="view" id="controller" hidden>
+  <div id="ctop">
+    <div class="chip on" id="cStat">컨트롤러 연결됨</div>
+    <div class="row"><button id="recenter">중앙 맞추기</button><button id="resetBlocks">블록 다시 놓기</button></div>
+    <div class="row"><button id="xrBtn" disabled>🎯 정밀 추적(AR) 확인 중…</button></div>
+    <div class="row"><button id="posToggle">📍 위치 추적 꺼짐</button></div>
+    <div class="note">폰을 손에 쥐고 움직이세요. <b>🎯 정밀 위치 추적(AR)</b>을 켜면 폰 카메라로 실제 위치를 읽어 손과 팔이 폰이 있는 곳으로 따라옵니다(안드로이드 Chrome 전용, 폰은 세로로 잡고 주변을 비춰 주세요). AR이 안 되는 폰은 <b>📍 위치 추적</b>(센서 추정)을 쓰세요. 켜면 폰을 앞뒤·좌우·위아래로 움직인 만큼 손도 이동합니다(약 40cm 범위, 가만히 있으면 서서히 제자리로 돌아옴). 폰의 <b>위쪽 끝</b>이 가리키는 방향대로 가상의 손이 뻗어 나가고, 폰을 기울이는 대로 손이 따라 움직입니다. 블록에 손을 대고 <b>잡기</b>를 누른 채 움직이다가 떼면 던져집니다. 정면을 보고 <b>중앙 맞추기</b>를 한 번 눌러 주세요.</div>
+  </div>
+  <button id="trig">✊ 잡기<small>누르고 있는 동안 블록을 쥡니다</small></button>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const rad=d=>d*Math.PI/180;
+function show(id){document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==id)}
+const PREFIX='phonevr-';
+
+/* ---------- 공용: 기기 방향 -> 쿼터니언 ---------- */
+const _z=new THREE.Vector3(0,0,1),_eu=new THREE.Euler(),_q0=new THREE.Quaternion(),_q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
+function devQuat(q,a,b,g,o){_eu.set(b,a,-g,'YXZ');q.setFromEuler(_eu);q.multiply(_q1);q.multiply(_q0.setFromAxisAngle(_z,-o));return q}
+function screenAngle(){return rad((screen.orientation&&screen.orientation.angle)||window.orientation||0)}
+/* 성공하면 '' , 실패하면 사유 문자열을 돌려줌 */
+async function askSensors(){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted')return 'denied';
+    }
+    return '';
+  }catch(e){return (e&&e.name?e.name:'Error')+(e&&e.message?': '+e.message:'')}
+}
+/* 위치 추적용: 가속도(움직임) 센서 권한. 아이폰은 별도 요청이 필요함. 성공하면 '' */
+async function askMotion(){
+  try{
+    if(typeof DeviceMotionEvent==='undefined')return 'unsupported';
+    if(typeof DeviceMotionEvent.requestPermission==='function'){
+      const r=await DeviceMotionEvent.requestPermission();
+      if(r!=='granted')return 'denied';
+    }
+    return '';
+  }catch(e){return (e&&e.name?e.name:'Error')+(e&&e.message?': '+e.message:'')}
+}
+/* 센서가 막히는 환경인지 미리 점검 */
+function envProblem(){
+  if(location.protocol==='file:')return '파일을 직접 연 상태입니다. 파일을 https 주소(GitHub Pages, Netlify 등)에 올려서 그 주소로 여세요.';
+  if(!window.isSecureContext)return '주소가 https가 아닙니다 (현재 '+location.protocol+'). 센서는 https 주소에서만 켜집니다.';
+  if(window.top!==window)return '다른 페이지/앱 안에 삽입된 상태라 센서가 막힙니다. Safari(아이폰) 또는 Chrome(안드로이드) 주소창에 주소를 직접 열어 주세요.';
+  if(/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|DaumApps|Line\/|; wv\)|Whale/i.test(navigator.userAgent))return '앱 안의 간이 브라우저로 열린 것 같습니다. Safari(아이폰) 또는 Chrome(안드로이드)으로 직접 여세요.';
+  return '';
+}
+function trackOrientation(q,onTick,fixedOrient){
+  window.addEventListener('deviceorientation',e=>{
+    if(e.alpha==null)return;
+    devQuat(q,rad(e.alpha),rad(e.beta),rad(e.gamma),fixedOrient!==undefined?fixedOrient:screenAngle());
+    if(onTick)onTick();
+  });
+}
+
+/* ---------- 공용: 월드 (헤드셋 폰과 노트북 미리보기가 같이 사용) ---------- */
+/* 폰 센서는 '회전'만 알려 줍니다. 그래서 팔꿈치 위치를 고정하고, 폰이 가리키는 방향으로 팔(REACH)을 뻗어 손 위치를 만듭니다. */
+const ELBOW=new THREE.Vector3(.1,1.2,-.05);
+const REACH=.9;
+const REST=new THREE.Vector3(.12,1.2,-.5);                       /* AR 추적 시 '중앙 맞추기'를 누른 순간 손이 놓이는 자리 */
+const SHOULDER=new THREE.Vector3(.22,1.38,-.02),UP_ARM=.34;     /* 오른쪽 어깨 위치, 위팔·아래팔 기본 길이 */
+const POLE=new THREE.Vector3(.35,-1,.15).normalize();            /* 팔꿈치가 꺾이는 쪽(아래·바깥) */
+const TABLE={x:0,y:.9,z:-.7,hx:.6,hy:.025,hz:.3};
+const COLS=[0xff5c7a,0xffb84a,0x4ade80,0x38bdf8,0xa78bfa,0xf472b6,0xfacc15,0x2dd4bf];
+/* 블록 정의: p=시작 위치, h=한 변의 절반 */
+const DEFS=(()=>{
+  const t=TABLE.y+TABLE.hy,a=[];
+  const add=(x,y,z,h)=>a.push({p:[x,y,z],h,c:COLS[a.length%COLS.length]});
+  const h=.07;
+  [-.15,0,.15].forEach(x=>add(x,t+h,-.7,h));
+  [-.075,.075].forEach(x=>add(x,t+h*3,-.7,h));
+  add(0,t+h*5,-.7,h);
+  add(-.35,t+.06,-.55,.06);add(.35,t+.06,-.85,.06);add(-.3,t+.09,-.85,.09);add(.32,t+.05,-.55,.05);
+  add(-.1,t+.04,-.45,.04);add(.12,t+.04,-.45,.04);
+  return a;
+})();
+
+function makeHand(){
+  const g=new THREE.Group();
+  const phone=new THREE.Mesh(new THREE.BoxGeometry(.075,.16,.014),new THREE.MeshLambertMaterial({color:0x232c44}));
+  phone.position.y=-.12;g.add(phone);
+  const palm=new THREE.Mesh(new THREE.SphereGeometry(.05,14,14),new THREE.MeshLambertMaterial({color:0x38bdf8,emissive:0x0a3a55}));
+  g.add(palm);g.userData.palm=palm;
+  return g;
+}
+function setGrip(hand,on){
+  const m=hand.userData.palm.material;
+  m.color.setHex(on?0xfacc15:0x38bdf8);m.emissive.setHex(on?0x7a5a00:0x0a3a55);
+}
+/* 어깨 -> 팔꿈치 -> 손을 잇는 팔. 손이 멀어지면 팔이 늘어나고, 가까우면 팔꿈치가 꺾임 */
+const _a=new THREE.Vector3(),_e=new THREE.Vector3(),_d=new THREE.Vector3(),_p=new THREE.Vector3(),_Y=new THREE.Vector3(0,1,0);
+function segment(m,from,to){
+  _d.copy(to).sub(from);const l=_d.length()||1e-4;
+  m.position.copy(from).addScaledVector(_d,.5);m.scale.set(1,l,1);
+  m.quaternion.setFromUnitVectors(_Y,_d.multiplyScalar(1/l));
+}
+function updateArm(hand,hp){
+  const u=hand.userData;if(!u.upper)return;
+  _a.copy(hp).sub(SHOULDER);const d=_a.length()||1e-4;_a.multiplyScalar(1/d);
+  const L=Math.max(UP_ARM,d/2),x=d/2,h=Math.sqrt(Math.max(L*L-x*x,0));
+  _p.copy(POLE).addScaledVector(_a,-POLE.dot(_a)).normalize();
+  _e.copy(SHOULDER).addScaledVector(_a,x).addScaledVector(_p,h);
+  segment(u.upper,SHOULDER,_e);segment(u.fore,_e,hp);u.elbow.position.copy(_e);
+}
+function buildWorld(){
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x0b1020);
+  scene.fog=new THREE.Fog(0x0b1020,8,30);
+  scene.add(new THREE.HemisphereLight(0xbfd4ff,0x222233,.95));
+  const d=new THREE.DirectionalLight(0xffffff,.8);d.position.set(3,6,2);scene.add(d);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(8,8),new THREE.MeshLambertMaterial({color:0x151b30}));
+  floor.rotation.x=-Math.PI/2;scene.add(floor);
+  const grid=new THREE.GridHelper(8,16,0x4a6cff,0x24305a);grid.position.y=.01;scene.add(grid);
+  const wallMat=new THREE.MeshLambertMaterial({color:0x1a2140});
+  for(const s of [-1,1]){
+    const a=new THREE.Mesh(new THREE.BoxGeometry(8.4,3,.4),wallMat);a.position.set(0,1.5,s*4.2);scene.add(a);
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.4,3,8.4),wallMat);b.position.set(s*4.2,1.5,0);scene.add(b);
+  }
+  /* 탁자 */
+  const tm=new THREE.MeshLambertMaterial({color:0x5a4632});
+  const top=new THREE.Mesh(new THREE.BoxGeometry(TABLE.hx*2,TABLE.hy*2,TABLE.hz*2),tm);top.position.set(TABLE.x,TABLE.y,TABLE.z);scene.add(top);
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const lh=TABLE.y-TABLE.hy;
+    const leg=new THREE.Mesh(new THREE.BoxGeometry(.05,lh,.05),tm);
+    leg.position.set(TABLE.x+sx*(TABLE.hx-.05),lh/2,TABLE.z+sz*(TABLE.hz-.05));scene.add(leg);
+  }
+  /* 블록 */
+  const pieces=DEFS.map(df=>{
+    const m=new THREE.Mesh(new THREE.BoxGeometry(df.h*2,df.h*2,df.h*2),new THREE.MeshLambertMaterial({color:df.c}));
+    m.position.set(df.p[0],df.p[1],df.p[2]);scene.add(m);return m;
+  });
+  const hand=makeHand();scene.add(hand);
+  const am=new THREE.MeshLambertMaterial({color:0xcaa98a});
+  const mk=(rt,rb)=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,1,12),am);scene.add(m);return m};
+  hand.userData.upper=mk(.03,.04);hand.userData.fore=mk(.022,.03);
+  const jt=new THREE.Mesh(new THREE.SphereGeometry(.036,12,12),am);scene.add(jt);hand.userData.elbow=jt;
+  const sh=new THREE.Mesh(new THREE.SphereGeometry(.045,12,12),am);sh.position.copy(SHOULDER);scene.add(sh);
+  updateArm(hand,hand.position);
+  return {scene,pieces,hand};
+}
+
+const _pw=new THREE.Vector3();
+/* ---------- 홈 ---------- */
+$('goHost').onclick=()=>{show('host');startHost()};
+$('goJoin').onclick=()=>{show('join');$('codeIn').focus()};
+
+/* ---------- 노트북(호스트) ---------- */
+function startHost(){
+  const conns={headset:null,controller:null},rtt={headset:null,controller:null};
+  let peer,tries=0;
+  setInterval(()=>{for(const k in conns){const c=conns[k];if(c&&c.open)c.send({t:'ping',n:performance.now()})}},2000);
+  function open(){
+    const code=String(Math.floor(100000+Math.random()*900000));
+    peer=new Peer(PREFIX+code);
+    peer.on('open',()=>{$('codeBox').textContent=code;$('hostMsg').textContent=''});
+    peer.on('error',err=>{
+      if(err.type==='unavailable-id'&&tries++<5){open();return}
+      $('hostMsg').textContent='서버 연결 오류: '+err.type+' (인터넷 연결을 확인하세요)';
+    });
+    peer.on('connection',c=>{
+      c.on('open',()=>{
+        let role=null;
+        if(!conns.headset||!conns.headset.open)role='headset';
+        else if(!conns.controller||!conns.controller.open)role='controller';
+        if(!role){c.send({t:'full'});setTimeout(()=>c.close(),300);return}
+        conns[role]=c;c.send({t:'role',role});refresh();
+        c.on('data',m=>{
+          if(m.t==='pong'){rtt[role]=Math.round(performance.now()-m.n);refresh();return}
+          if(role==='controller'){if(conns.headset&&conns.headset.open)conns.headset.send(m)}
+          else if(m.t==='st'){applyState(m)}
+        });
+        c.on('close',()=>{if(conns[role]===c)conns[role]=null;rtt[role]=null;refresh()});
+      });
+    });
+  }
+  function refresh(){
+    const h=conns.headset&&conns.headset.open,c=conns.controller&&conns.controller.open;
+    const ms=k=>rtt[k]!=null?' · 지연 '+rtt[k]+'ms':'';
+    $('chHead').className='chip'+(h?' on':'');$('chHead').textContent=h?'헤드셋 폰 연결됨'+ms('headset'):'헤드셋 폰 대기 중';
+    $('chCtrl').className='chip'+(c?' on':'');$('chCtrl').textContent=c?'컨트롤러 폰 연결됨'+ms('controller'):'컨트롤러 폰 대기 중';
+    if(h&&c)$('hostMsg').textContent='모두 연결되었습니다. 헤드셋 폰을 VR 뷰어에 끼우세요.';
+    else $('hostMsg').textContent='';
+  }
+  open();
+
+  const cv=$('spec'),r=new THREE.WebGLRenderer({canvas:cv,antialias:false});
+  r.setPixelRatio(1);
+  const w=buildWorld(),cam=new THREE.PerspectiveCamera(75,16/9,.05,100);
+  cam.position.set(0,1.6,0);
+  const specT=new THREE.Quaternion();
+  const pt=w.pieces.map(m=>({p:m.position.clone(),q:new THREE.Quaternion()}));
+  const handP=new THREE.Vector3().copy(ELBOW),handQ=new THREE.Quaternion();
+  function applyState(m){
+    specT.fromArray(m.q);
+    m.pc.forEach((a,i)=>{if(pt[i]){pt[i].p.set(a[0],a[1],a[2]);pt[i].q.set(a[3],a[4],a[5],a[6])}});
+    handP.fromArray(m.h);handQ.fromArray(m.hq);setGrip(w.hand,m.gr>=0);
+  }
+  function size(){const W=cv.clientWidth;r.setSize(W,Math.round(W*9/16),false);cam.aspect=16/9;cam.updateProjectionMatrix()}
+  addEventListener('resize',size);size();
+  let lastDraw=0;
+  (function loop(t){requestAnimationFrame(loop);
+    if(t-lastDraw<33)return;lastDraw=t;   /* 노트북 미리보기는 30fps로 제한 */
+    cam.quaternion.slerp(specT,.4);
+    w.pieces.forEach((m,i)=>{m.position.lerp(pt[i].p,.5);m.quaternion.slerp(pt[i].q,.5)});
+    w.hand.position.lerp(handP,.5);w.hand.quaternion.slerp(handQ,.5);updateArm(w.hand,w.hand.position);
+    r.render(w.scene,cam)})(0);
+}
+
+/* ---------- 폰(참가자) ---------- */
+$('codeIn').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'')});
+let sensorOk=false;
+function setPerm(ok,txt){
+  sensorOk=ok;
+  $('permStat').textContent=txt;
+  $('askPerm').style.borderColor=ok?'var(--ok)':'var(--line)';
+  $('permStat').style.color=ok?'var(--ok)':'var(--mute)';
+}
+function showEnv(){
+  const p=envProblem(),b=$('envBox');
+  b.hidden=!p;b.textContent=p?'⚠ '+p:'';
+  return p;
+}
+showEnv();
+$('goJoin').addEventListener('click',showEnv);
+$('askPerm').onclick=async()=>{
+  const p=showEnv();
+  if(p){setPerm(false,'이 상태에서는 센서를 켤 수 없습니다. 위 안내를 먼저 해결하세요.');return}
+  if(typeof DeviceOrientationEvent==='undefined'){setPerm(false,'이 브라우저는 방향 센서를 지원하지 않습니다.');return}
+  setPerm(false,'권한 확인 중…');
+  const err=await askSensors();
+  if(err==='denied'){setPerm(false,'거부된 상태입니다. 아이폰: Safari를 완전히 종료 후 다시 열어 버튼을 누르세요. 그래도 안 되면 설정 > Safari > 모션 및 방향 접근 켜기. 안드로이드: 사이트 설정에서 모션 센서 허용.');return}
+  if(err){setPerm(false,'권한 요청 실패 ('+err+'). 아이폰은 Safari로 주소를 직접 열어야 합니다.');return}
+  let got=false;
+  const h=e=>{if(e.alpha!=null)got=true};
+  addEventListener('deviceorientation',h);
+  setTimeout(()=>{removeEventListener('deviceorientation',h);
+    setPerm(got,got?'센서 허용됨 ✓':'허용했지만 센서 신호가 없습니다. 센서가 있는 폰인지 확인하세요.')},1000);
+};
+let posOk=false;
+$('askPos').onclick=async()=>{
+  const st=$('posStat'),bt=$('askPos');
+  const p=showEnv();
+  if(p){st.textContent='이 상태에서는 켤 수 없습니다. 위 안내를 먼저 해결하세요.';return}
+  st.textContent='권한 확인 중…';
+  const err=await askMotion();
+  if(err==='unsupported'){st.textContent='이 브라우저는 움직임 센서를 지원하지 않습니다.';return}
+  if(err==='denied'){st.textContent='거부된 상태입니다. 아이폰: Safari를 완전히 종료 후 다시 열어 누르세요. 설정 > Safari > 모션 및 방향 접근도 확인하세요.';return}
+  if(err){st.textContent='권한 요청 실패 ('+err+')';return}
+  let got=false;
+  const h=e=>{const a=e.acceleration||e.accelerationIncludingGravity;if(a&&a.x!=null)got=true};
+  addEventListener('devicemotion',h);
+  setTimeout(()=>{removeEventListener('devicemotion',h);
+    posOk=got;
+    st.textContent=got?'위치 추적 허용됨 ✓ (컨트롤러 폰에서 사용)':'허용했지만 가속도 신호가 없습니다. 이 폰은 위치 추적을 쓸 수 없습니다.';
+    st.style.color=got?'var(--ok)':'var(--mute)';
+    bt.style.borderColor=got?'var(--ok)':'var(--line)'},1000);
+};
+$('doJoin').onclick=async()=>{
+  const code=$('codeIn').value.trim();
+  if(code.length!==6){$('joinMsg').textContent='6자리 코드를 입력하세요.';return}
+  if(!sensorOk){$('joinMsg').textContent='먼저 위의 센서 권한 허용 버튼을 누르세요.';return}
+  $('joinMsg').textContent='연결 중…';
+  const peer=new Peer();
+  peer.on('error',err=>{$('joinMsg').textContent=err.type==='peer-unavailable'?'코드가 맞지 않거나 노트북이 아직 준비되지 않았습니다.':'연결 오류: '+err.type});
+  peer.on('open',()=>{
+    const conn=peer.connect(PREFIX+code,{reliable:false,serialization:'json'});
+    const t=setTimeout(()=>{$('joinMsg').textContent='시간이 초과되었습니다. 같은 Wi-Fi인지 확인하고 다시 시도하세요.'},12000);
+    conn.on('open',()=>clearTimeout(t));
+    conn.on('data',m=>{
+      if(m.t==='ping'){conn.send({t:'pong',n:m.n});return}
+      if(m.t==='full'){$('joinMsg').textContent='이미 폰 2대가 연결되어 있습니다.';return}
+      if(m.t==='role'){m.role==='headset'?startHeadset(conn):startController(conn)}
+    });
+    conn.on('close',()=>{alert2('연결이 끊어졌습니다. 페이지를 새로고침하세요.')});
+  });
+};
+function alert2(t){document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;inset:0;z-index:99;background:#0b1020;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center"><div><h1>'+t+'</h1></div></div>')}
+
+/* ---------- 헤드셋 폰: 화면 + 물리 엔진 ---------- */
+function startHeadset(conn){
+  show('headset');
+  try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}catch(e){}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+  try{screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape').catch(()=>{})}catch(e){}
+
+  const canvas=$('hsCanvas'),renderer=new THREE.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
+  renderer.autoClear=false;renderer.setScissorTest(true);
+  /* 화질 자동 조절: 프레임이 떨어지면 해상도를 낮춰 렉을 막음 */
+  const maxRatio=Math.min(devicePixelRatio,1.5);let ratio=Math.min(1,maxRatio),frames=0,tAcc=performance.now();
+
+  const world3=buildWorld(),scene=world3.scene,meshes=world3.pieces,hand=world3.hand;
+  const rig=new THREE.Object3D();rig.position.y=1.6;scene.add(rig);
+  const camL=new THREE.PerspectiveCamera(80,1,.05,100),camR=new THREE.PerspectiveCamera(80,1,.05,100);
+  camL.position.x=-.032;camR.position.x=.032;rig.add(camL,camR);
+
+  let W=0,H=0;
+  function size(){W=innerWidth;H=innerHeight;renderer.setPixelRatio(ratio);renderer.setSize(W,H,false);camL.aspect=camR.aspect=(W/2)/H;camL.updateProjectionMatrix();camR.updateProjectionMatrix()}
+  addEventListener('resize',size);size();
+
+  /* 머리 방향. 처음 센서가 들어온 방향을 정면으로 삼음 */
+  const headQ=new THREE.Quaternion(),yawOff=new THREE.Quaternion(),viewQ=new THREE.Quaternion();
+  const upV=new THREE.Vector3(0,1,0),eu=new THREE.Euler();
+  let gotSensor=false,yawInit=false;
+  trackOrientation(headQ,()=>{
+    if(!yawInit){yawInit=true;eu.setFromQuaternion(headQ,'YXZ');yawOff.setFromAxisAngle(upV,-eu.y)}
+    gotSensor=true;
+  });
+  setTimeout(()=>{if(!gotSensor)alert2('이 기기에서 동작 센서를 읽을 수 없습니다.')},4000);
+
+  /* ----- 물리 월드 (cannon.js) ----- */
+  const world=new CANNON.World();
+  world.gravity.set(0,-9.82,0);
+  world.broadphase=new CANNON.NaiveBroadphase();
+  world.solver.iterations=10;
+  world.defaultContactMaterial.friction=.5;
+  world.defaultContactMaterial.restitution=.2;
+  function staticBox(hx,hy,hz,x,y,z){
+    const b=new CANNON.Body({mass:0});b.addShape(new CANNON.Box(new CANNON.Vec3(hx,hy,hz)));b.position.set(x,y,z);world.addBody(b);
+  }
+  const ground=new CANNON.Body({mass:0});ground.addShape(new CANNON.Plane());
+  ground.quaternion.setFromEuler(-Math.PI/2,0,0);world.addBody(ground);
+  staticBox(TABLE.hx,TABLE.hy,TABLE.hz,TABLE.x,TABLE.y,TABLE.z);
+  staticBox(4.2,2,.2,0,2,-4.2);staticBox(4.2,2,.2,0,2,4.2);staticBox(.2,2,4.2,-4.2,2,0);staticBox(.2,2,4.2,4.2,2,0);
+
+  const bodies=DEFS.map(df=>{
+    const b=new CANNON.Body({mass:Math.pow(df.h*2,3)*400,shape:new CANNON.Box(new CANNON.Vec3(df.h,df.h,df.h))});
+    b.position.set(df.p[0],df.p[1],df.p[2]);b.linearDamping=.05;b.angularDamping=.15;world.addBody(b);return b;
+  });
+  /* 손: 움직이는 단단한 구. 블록을 밀 수 있음 */
+  const handBody=new CANNON.Body({mass:0,type:CANNON.Body.KINEMATIC,shape:new CANNON.Sphere(.07)});
+  handBody.position.set(ELBOW.x,ELBOW.y,ELBOW.z-REACH);world.addBody(handBody);
+
+  function resetBlocks(){
+    release();
+    bodies.forEach((b,i)=>{
+      b.position.set(DEFS[i].p[0],DEFS[i].p[1],DEFS[i].p[2]);
+      b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0);b.quaternion.set(0,0,0,1);
+    });
+  }
+
+  /* ----- 컨트롤러(손) ----- */
+  const ctrlQ=new THREE.Quaternion(),ctrlSm=new THREE.Quaternion(),yawFix=new THREE.Quaternion(),ctrlW=new THREE.Quaternion();
+  let trig=false,haveCtrl=false,wasTrig=false;
+  const xp=new THREE.Vector3(),xp0=new THREE.Vector3();let xrMode=false;   /* AR 추적 실제 위치(m)와 '중앙 맞추기' 기준점 */
+  const posT=new THREE.Vector3(),posS=new THREE.Vector3();   /* 컨트롤러 폰이 움직인 만큼의 손 위치 이동(m) */
+  const dir=new THREE.Vector3(),handPos=new THREE.Vector3().copy(ELBOW).add(new THREE.Vector3(0,0,-REACH)),handTarget=new THREE.Vector3();
+  /* 중앙 맞추기: 폰이 가리키는 좌우 방향을 헤드셋 정면에 맞춤 (위아래는 실제 기울기 그대로) */
+  const fwd=new THREE.Vector3(),cd=new THREE.Vector3();
+  function recenter(){
+    fwd.set(0,0,-1).applyQuaternion(viewQ);
+    cd.set(0,1,0).applyQuaternion(ctrlSm);
+    if(xrMode){_pw.set(0,0,-1).applyQuaternion(ctrlSm);if(Math.hypot(_pw.x,_pw.z)>=.2)cd.copy(_pw)}   /* AR 모드: 폰 뒷면이 향한 쪽을 정면으로 */
+    if(Math.hypot(cd.x,cd.z)<.2||Math.hypot(fwd.x,fwd.z)<.2)return;
+    yawFix.setFromAxisAngle(upV,Math.atan2(fwd.x,fwd.z)-Math.atan2(cd.x,cd.z));
+  }
+  conn.on('data',m=>{
+    if(m.t==='ctrl'){
+      ctrlQ.fromArray(m.q);trig=!!m.trig;
+      if(m.xp)xp.fromArray(m.xp);
+      if(m.p)posT.fromArray(m.p);else posT.set(0,0,0);
+      const was=xrMode;xrMode=!!m.xr;
+      if(!haveCtrl||was!==xrMode){haveCtrl=true;ctrlSm.copy(ctrlQ);viewQ.copy(yawOff).multiply(headQ);recenter();xp0.copy(xp)}
+    }
+    else if(m.t==='recenter'){ctrlSm.copy(ctrlQ);viewQ.copy(yawOff).multiply(headQ);recenter();xp0.copy(xp)}
+    else if(m.t==='reset'){resetBlocks()}
+  });
+
+  /* ----- 잡기 ----- */
+  let grab=-1;const off=new CANNON.Vec3(),tmp=new CANNON.Vec3();
+  function tryGrab(){
+    let best=-1,bd=1e9;
+    bodies.forEach((b,i)=>{
+      const dx=b.position.x-handPos.x,dy=b.position.y-handPos.y,dz=b.position.z-handPos.z;
+      const d=Math.sqrt(dx*dx+dy*dy+dz*dz),lim=DEFS[i].h*1.8+.12;
+      if(d<lim&&d<bd){bd=d;best=i}
+    });
+    if(best>=0){
+      grab=best;const b=bodies[best];
+      off.set(b.position.x-handPos.x,b.position.y-handPos.y,b.position.z-handPos.z);
+      handBody.collisionResponse=false;setGrip(hand,true);
+    }
+  }
+  function release(){
+    grab=-1;handBody.collisionResponse=true;setGrip(hand,false);
+  }
+
+  /* ----- 매 프레임 ----- */
+  const STEP=1/60;let acc=0,last=performance.now();
+  function frame(){
+    requestAnimationFrame(frame);
+    const now=performance.now();const dt=Math.min((now-last)/1000,.05);last=now;
+    viewQ.copy(yawOff).multiply(headQ);rig.quaternion.copy(viewQ);
+
+    ctrlSm.slerp(ctrlQ,.6);   /* 손떨림만 살짝 줄임 (머리 추적은 보정 없이 즉시 반영) */
+    ctrlW.copy(yawFix).multiply(ctrlSm);
+    dir.set(0,1,0).applyQuaternion(ctrlW);
+    if(xrMode){
+      /* AR 추적: 폰이 실제로 움직인 거리(m)를 그대로 손 이동에 반영 */
+      handTarget.copy(xp).sub(xp0).applyQuaternion(yawFix).add(REST);
+      if(handTarget.y<.05)handTarget.y=.05;
+      _pw.copy(handTarget).sub(SHOULDER);const rl=_pw.length();if(rl>1.1)handTarget.copy(SHOULDER).addScaledVector(_pw,1.1/rl);
+      handPos.lerp(handTarget,.9);
+    }else{
+      handTarget.copy(ELBOW).addScaledVector(dir,REACH);
+      posS.lerp(posT,.5);handTarget.add(_pw.copy(posS).applyQuaternion(yawFix));   /* 센서 추정 이동량 */
+      handPos.lerp(handTarget,.7);
+    }
+
+    if(trig&&!wasTrig)tryGrab();
+    if(!trig&&wasTrig)release();
+    wasTrig=trig;
+
+    acc+=dt;let n=0;
+    while(acc>=STEP&&n<3){
+      /* 손이 목표 위치에 도달하도록 속도를 줌 */
+      handBody.velocity.set((handPos.x-handBody.position.x)/STEP,(handPos.y-handBody.position.y)/STEP,(handPos.z-handBody.position.z)/STEP);
+      if(grab>=0){
+        const b=bodies[grab];
+        tmp.set((handPos.x+off.x-b.position.x)/STEP*.9,(handPos.y+off.y-b.position.y)/STEP*.9,(handPos.z+off.z-b.position.z)/STEP*.9);
+        const sp=tmp.norm();if(sp>12)tmp.scale(12/sp,tmp);
+        b.velocity.copy(tmp);b.angularVelocity.scale(.85,b.angularVelocity);
+      }
+      world.step(STEP);acc-=STEP;n++;
+    }
+    if(n===3)acc=0;
+
+    bodies.forEach((b,i)=>{
+      const m=meshes[i];
+      m.position.set(b.position.x,b.position.y,b.position.z);
+      m.quaternion.set(b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w);
+      if(b.position.y<-2){b.position.set(DEFS[i].p[0],DEFS[i].p[1]+.5,DEFS[i].p[2]);b.velocity.set(0,0,0)}
+    });
+    hand.position.copy(handPos);hand.quaternion.copy(ctrlW);updateArm(hand,handPos);
+
+    renderer.setViewport(0,0,W/2,H);renderer.setScissor(0,0,W/2,H);renderer.clear();renderer.render(scene,camL);
+    renderer.setViewport(W/2,0,W/2,H);renderer.setScissor(W/2,0,W/2,H);renderer.clear();renderer.render(scene,camR);
+
+    frames++;
+    if(now-tAcc>=1500){
+      const fps=frames*1000/(now-tAcc);frames=0;tAcc=now;
+      if(fps<50&&ratio>.5){ratio=Math.max(.5,ratio-.15);size()}
+      else if(fps>=57&&ratio<maxRatio){ratio=Math.min(maxRatio,ratio+.1);size()}
+    }
+  }
+  frame();
+
+  /* 노트북 미리보기용 전송: 초당 약 15번 */
+  const r3=n=>Math.round(n*1000)/1000;
+  setInterval(()=>{
+    if(!conn.open)return;
+    conn.send({t:'st',q:viewQ.toArray().map(r3),h:handPos.toArray().map(r3),hq:ctrlW.toArray().map(r3),gr:grab,
+      pc:bodies.map(b=>[r3(b.position.x),r3(b.position.y),r3(b.position.z),r3(b.quaternion.x),r3(b.quaternion.y),r3(b.quaternion.z),r3(b.quaternion.w)])});
+  },66);
+}
+
+/* ---------- 컨트롤러 폰 ---------- */
+function startController(conn){
+  show('controller');
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}
+  const q=new THREE.Quaternion(),lastQ=new THREE.Quaternion();let trig=false,last=0,got=false;
+  /* ----- 위치 추적: 가속도를 적분해 손 위치 이동량을 만듦. 오차가 쌓이므로 가만히 있으면 서서히 원위치로 돌아옴 ----- */
+  const IOS=/iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const SIGN=IOS?-1:1;          /* 아이폰은 가속도 부호가 안드로이드와 반대 */
+  const GAIN=1.0,LIMIT=.4,DEAD=.25;   /* 이동 배율, 최대 이동 반경(m), 무시할 미세 가속(m/s²) */
+  const pos=new THREE.Vector3(),vel=new THREE.Vector3(),acc=new THREE.Vector3();
+  let posOn=false,lastMotion=0;
+  const pb=$('posToggle');
+  function setPosBtn(){pb.textContent=posOn?'📍 위치 추적 켜짐':'📍 위치 추적 꺼짐';pb.style.borderColor=posOn?'var(--ok)':'var(--line)'}
+  setPosBtn();
+  function zeroPos(){pos.set(0,0,0);vel.set(0,0,0)}
+  let xrOn=false,xrSession=null;const xq=new THREE.Quaternion(),xpos=[0,0,0];
+  function send(){
+    if(!conn.open)return;
+    const qq=xrOn?xq:q;lastQ.copy(qq);
+    const m={t:'ctrl',q:qq.toArray().map(n=>Math.round(n*10000)/10000),trig};
+    if(xrOn){m.xr=1;m.xp=xpos.map(n=>Math.round(n*10000)/10000)}
+    else if(posOn)m.p=[Math.round(pos.x*1000)/1000,Math.round(pos.y*1000)/1000,Math.round(pos.z*1000)/1000];
+    conn.send(m);
+  }
+  addEventListener('devicemotion',e=>{
+    if(!posOn||xrOn)return;
+    const a=e.acceleration;if(!a||a.x==null)return;
+    const now=performance.now();let dt=(now-lastMotion)/1000;lastMotion=now;
+    if(!(dt>0)||dt>.1)return;
+    acc.set(a.x*SIGN,a.y*SIGN,a.z*SIGN).applyQuaternion(q);   /* 폰 기준 가속도 -> 세계 기준 */
+    if(acc.length()<DEAD){acc.set(0,0,0);vel.multiplyScalar(Math.exp(-dt/.12))}   /* 가만히 있으면 속도를 빨리 0으로 */
+    vel.addScaledVector(acc,dt*GAIN);
+    vel.multiplyScalar(Math.exp(-dt/.6));                       /* 속도 오차 누적 방지 */
+    pos.addScaledVector(vel,dt);
+    pos.multiplyScalar(Math.exp(-dt/1.2));                      /* 서서히 원위치로 복귀 */
+    const l=pos.length();if(l>LIMIT){pos.multiplyScalar(LIMIT/l);vel.set(0,0,0)}
+    const n=performance.now();if(n-last>=15){last=n;send()}
+  });
+  pb.onclick=()=>{
+    if(!posOn){
+      if(!posOk){$('cStat').textContent='먼저 처음 화면에서 📍 위치 추적 허용을 누르세요';return}
+      posOn=true;lastMotion=performance.now();zeroPos();
+    }else{posOn=false;zeroPos();send()}
+    setPosBtn();
+  };
+  /* 최대 약 60회/초 전송, 움직임이 없으면 보내지 않음. 화면 회전과 상관없이 폰의 위쪽 끝이 기준 */
+  trackOrientation(q,()=>{got=true;if(xrOn)return;const n=performance.now();if(n-last>=15&&Math.abs(q.dot(lastQ))<.99999){last=n;send()}},0);
+  setTimeout(()=>{if(!got)$('cStat').textContent='센서 신호 없음'},4000);
+  const b=$('trig');
+  const down=e=>{e.preventDefault();trig=true;b.classList.add('down');send();try{navigator.vibrate&&navigator.vibrate(20)}catch(_){}};
+  const up=e=>{e.preventDefault();trig=false;b.classList.remove('down');send()};
+  b.addEventListener('touchstart',down,{passive:false});
+  b.addEventListener('touchend',up,{passive:false});
+  b.addEventListener('touchcancel',up,{passive:false});
+  b.addEventListener('mousedown',down);b.addEventListener('mouseup',up);
+  $('recenter').onclick=()=>{zeroPos();if(conn.open)conn.send({t:'recenter'})};
+  $('resetBlocks').onclick=()=>{if(conn.open)conn.send({t:'reset'})};
+
+  /* ----- 정밀 위치 추적: WebXR(AR)로 폰의 실제 위치·방향을 받음 (안드로이드 Chrome + ARCore) ----- */
+  const xb=$('xrBtn');
+  (async()=>{
+    let ok=false;
+    try{ok=!!(navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar'))}catch(_){}
+    if(!ok){xb.textContent='🎯 정밀 추적(AR) 불가 · 안드로이드 Chrome 필요';return}
+    xb.disabled=false;xb.textContent='🎯 정밀 위치 추적 시작 (AR)';
+  })();
+  xb.onclick=async()=>{
+    if(xrOn){if(xrSession)xrSession.end();return}
+    try{
+      const s=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['local','dom-overlay'],domOverlay:{root:$('controller')}});
+      xrSession=s;
+      const gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true});
+      s.updateRenderState({baseLayer:new XRWebGLLayer(s,gl)});
+      const ref=await s.requestReferenceSpace('local'),layer=s.renderState.baseLayer;
+      $('controller').addEventListener('beforexrselect',ev=>ev.preventDefault());
+      s.addEventListener('end',()=>{xrOn=false;xrSession=null;xb.textContent='🎯 정밀 위치 추적 시작 (AR)';$('cStat').textContent='컨트롤러 연결됨';send()});
+      xrOn=true;xb.textContent='🎯 정밀 추적 중 (누르면 종료)';posOn=false;setPosBtn();
+      const onFrame=(t,frame)=>{
+        if(!xrSession)return;
+        s.requestAnimationFrame(onFrame);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+        const pose=frame.getViewerPose(ref);
+        if(!pose||pose.emulatedPosition){$('cStat').textContent='AR 인식 중… 주변 바닥·벽을 천천히 비춰 주세요';return}
+        $('cStat').textContent='AR 추적 중 ✓';
+        const tr=pose.transform;
+        xq.set(tr.orientation.x,tr.orientation.y,tr.orientation.z,tr.orientation.w);
+        xpos[0]=tr.position.x;xpos[1]=tr.position.y;xpos[2]=tr.position.z;
+        send();
+      };
+      s.requestAnimationFrame(onFrame);
+    }catch(err){xrOn=false;xrSession=null;$('cStat').textContent='AR 시작 실패: '+((err&&err.message)||err)}
+  };
+}
+</script>
+</body>
+</html>
